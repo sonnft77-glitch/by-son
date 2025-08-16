@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neon Hati + Hujan + Banyak Hati</title>
+<style>
+  body{margin:0;display:flex;justify-content:center;align-items:center;
+       background:#000;height:100vh;flex-direction:column;gap:10px}
+  canvas{background:#05070b;border-radius:12px}
+  header{display:flex;gap:10px;flex-wrap:wrap;
+         background:#111;padding:6px 10px;border-radius:10px;}
+  input,button,select{background:#000;color:#fff;border:1px solid #333;
+               border-radius:6px;padding:4px 6px}
+</style>
+</head>
+<body>
+<header>
+  <label>Teks <input id="text" type="text" value="LOVE"></label>
+  <label>Warna Neon <input id="color" type="color" value="#ff00ff"></label>
+  <label>Warna Hujan <input id="rainColor" type="color" value="#00ffff"></label>
+  <label>Orientasi 
+    <select id="orientation">
+      <option value="landscape">Landscape 16:9</option>
+      <option value="portrait">Portrait 9:16</option>
+    </select>
+  </label>
+  <label>Animasi Teks
+    <select id="anim">
+      <option value="steady">Steady</option>
+      <option value="flicker">Flicker</option>
+      <option value="pulse">Pulse</option>
+      <option value="typing">Typing</option>
+    </select>
+  </label>
+  <label>Animasi Hati
+    <select id="heartAnim">
+      <option value="none">Diam</option>
+      <option value="blink">Berkedip</option>
+      <option value="pulse">Berdetak</option>
+      <option value="rotate">Berputar</option>
+      <option value="float">Melayang</option>
+    </select>
+  </label>
+  <button id="startRec">Start Recording</button>
+  <button id="stopRec" disabled>Stop & Download MP4</button>
+</header>
+
+<canvas id="canvas" width="480" height="270"></canvas>
+
+<script src="https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.6/dist/ffmpeg.min.js"></script>
+<script>
+const canvas=document.getElementById("canvas");
+const ctx=canvas.getContext("2d");
+const textInput=document.getElementById("text");
+const colorInput=document.getElementById("color");
+const rainColor=document.getElementById("rainColor");
+const orientation=document.getElementById("orientation");
+const animSelect=document.getElementById("anim");
+const heartAnim=document.getElementById("heartAnim");
+
+let drops=[];
+let hearts=[]; // hati kecil beterbangan
+let recordingChunks=[];
+let mediaRecorder=null;
+
+let typedText="";
+let typingIndex=0;
+let typingTimer=0;
+
+let heartYOffset=0;
+
+function setCanvasOrientation(type){
+  if(type==="landscape"){canvas.width=480;canvas.height=270;}
+  else{canvas.width=270;canvas.height=480;}
+}
+orientation.onchange=()=>setCanvasOrientation(orientation.value);
+setCanvasOrientation("landscape");
+
+function createDrop(){
+  const chars=["★","✦","✧","❀","☂","♪","✿","❖"];
+  drops.push({
+    x:Math.random()*canvas.width,
+    y:-10,
+    char:chars[Math.floor(Math.random()*chars.length)],
+    speed:1+Math.random()*3,
+    size:Math.floor(Math.random()*20)+15
+  });
+}
+setInterval(createDrop,100);
+
+// Buat hati kecil
+function createHeart(){
+  hearts.push({
+    x:Math.random()*canvas.width,
+    y:canvas.height+20,
+    size:10+Math.random()*20,
+    speed:0.5+Math.random()*1.5,
+    drift:(Math.random()-0.5)*0.5,
+    opacity:0.5+Math.random()*0.5
+  });
+}
+setInterval(createHeart,300);
+
+function draw(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  // Hati besar tengah
+  ctx.save();
+  let heartSize=Math.floor(canvas.height/2.5);
+  let heartX=canvas.width/2;
+  let heartY=canvas.height/2;
+
+  if(heartAnim.value==="pulse"){
+    heartSize*=1+0.1*Math.sin(Date.now()/200);
+  }
+  if(heartAnim.value==="blink" && Math.random()>0.8){
+    ctx.globalAlpha=0.2;
+  }
+  if(heartAnim.value==="rotate"){
+    ctx.translate(heartX,heartY);
+    ctx.rotate(Math.sin(Date.now()/500)*0.5);
+    heartX=0;heartY=0;
+  }
+  if(heartAnim.value==="float"){
+    heartYOffset=Math.sin(Date.now()/500)*20;
+  }
+
+  ctx.font=heartSize+"px Arial";
+  ctx.textAlign="center";
+  ctx.shadowBlur=canvas.height/15;
+  ctx.shadowColor=colorInput.value;
+  ctx.fillStyle=colorInput.value;
+  ctx.fillText("❤",heartX,heartY+heartYOffset);
+  ctx.restore();
+  ctx.globalAlpha=1;
+
+  // Teks Neon
+  let displayText=textInput.value;
+  if(animSelect.value==="typing"){
+    typingTimer++;
+    if(typingTimer%5===0 && typingIndex<textInput.value.length){
+      typingIndex++;
+      typedText=textInput.value.substring(0,typingIndex);
+    }
+    displayText=typedText;
+  }
+
+  ctx.font="bold "+Math.floor(canvas.height/8)+"px Arial";
+  ctx.textAlign="center";
+  ctx.shadowBlur=canvas.height/20;
+  ctx.shadowColor=colorInput.value;
+
+  if(animSelect.value==="flicker" && Math.random()>0.85){
+    ctx.fillStyle="rgba(0,0,0,0)";
+  } else if(animSelect.value==="pulse"){
+    const alpha=0.5+0.5*Math.sin(Date.now()/200);
+    ctx.fillStyle=colorInput.value;
+    ctx.globalAlpha=alpha;
+  } else {
+    ctx.fillStyle=colorInput.value;
+    ctx.globalAlpha=1;
+  }
+  ctx.fillText(displayText,canvas.width/2,canvas.height*0.95);
+  ctx.globalAlpha=1;
+
+  // Efek hujan
+  ctx.shadowBlur=canvas.height/30;
+  ctx.shadowColor=rainColor.value;
+  drops.forEach(d=>{
+    ctx.font=d.size+"px Arial";
+    ctx.fillStyle=rainColor.value;
+    ctx.fillText(d.char,d.x,d.y);
+    d.y+=d.speed;
+  });
+  drops=drops.filter(d=>d.y<canvas.height+20);
+
+  // Banyak hati kecil
+  hearts.forEach(h=>{
+    ctx.font=h.size+"px Arial";
+    ctx.fillStyle=`rgba(255,0,0,${h.opacity})`;
+    ctx.fillText("❤",h.x,h.y);
+    h.y-=h.speed;
+    h.x+=h.drift;
+  });
+  hearts=hearts.filter(h=>h.y>-20);
+
+  requestAnimationFrame(draw);
+}
+draw();
+
+// --- Rekam video masih sama ---
+const startBtn=document.getElementById("startRec");
+const stopBtn=document.getElementById("stopRec");
+
+startBtn.onclick=()=>{
+  typedText="";typingIndex=0;typingTimer=0;
+  const stream=canvas.captureStream(30);
+  mediaRecorder=new MediaRecorder(stream,{mimeType:"video/webm"});
+  recordingChunks=[];
+  mediaRecorder.ondataavailable=e=>{
+    if(e.data.size>0) recordingChunks.push(e.data);
+  };
+  mediaRecorder.onstop=()=>{
+    const blob=new Blob(recordingChunks,{type:"video/webm"});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement("a");
+    a.href=url;
+    a.download="neon-hati.mp4";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+  mediaRecorder.start();
+  startBtn.disabled=true;
+  stopBtn.disabled=false;
+};
+stopBtn.onclick=()=>{
+  mediaRecorder.stop();
+  startBtn.disabled=false;
+  stopBtn.disabled=true;
+};
+</script>
+</body>
+</html>
